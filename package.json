@@ -1,0 +1,34 @@
+{
+  "name": "feedback-processor",
+  "version": "0.1.0",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:e2e": "vitest run --config vitest.e2e.config.ts",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json && cp src/api/page.html dist/api/page.html",
+    "replay": "npm run build && node dist/scripts/replay.js",
+    "record": "npm run build && node dist/scripts/record.js",
+    "reprocess-dlq": "npm run build && node dist/scripts/reprocess-dlq.js",
+    "report": "npm run build && node dist/scripts/report.js"
+  },
+  "dependencies": {
+    "@platformatic/kafka": "^2.16.0",
+    "fastify": "^5.12.8",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.19.2",
+    "@types/pg": "^8.23.1",
+    "eslint": "^10.15.0",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.73.0",
+    "vitest": "^5.1.0"
+  }
+}

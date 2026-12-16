@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Feedback tickets</title>
+<style>
+  :root { color-scheme: light dark; --high: #fde8e8; --high-edge: #c81e1e; --muted: #6b7280; --line: #d1d5db; }
+  @media (prefers-color-scheme: dark) { :root { --high: #4a1d1d; --high-edge: #f87171; --muted: #9ca3af; --line: #374151; } }
+  body { font: 16px/1.4 system-ui, sans-serif; margin: 0; padding: 1rem 1.5rem; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem 1.5rem; margin-bottom: 1rem; }
+  h1 { font-size: 1.25rem; margin: 0; }
+  label { cursor: pointer; }
+  #status { color: var(--muted); font-size: 0.875rem; }
+  #status.error { color: var(--high-edge); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; vertical-align: top; padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--line); }
+  th { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+  td.text { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 40rem; }
+  td.muted { color: var(--muted); font-style: italic; }
+  tr.high { background: var(--high); }
+  tr.high td:first-child { box-shadow: inset 4px 0 0 var(--high-edge); }
+  td.priority-high { font-weight: 700; }
+  .legend { color: var(--muted); font-size: 0.875rem; margin: -0.5rem 0 1rem; }
+  .swatch { display: inline-block; width: 1.25rem; height: 0.9rem; vertical-align: -0.1rem; margin-right: 0.35rem; background: var(--high); box-shadow: inset 4px 0 0 var(--high-edge); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Feedback tickets</h1>
+  <label><input type="checkbox" id="human-review"> human-review only</label>
+  <span id="status">loading...</span>
+</header>
+<p class="legend"><span class="swatch"></span>high priority: P(frustrated) + P(angry) &ge; 50% or P(urgent) &ge; 50%. Route orders.* = sent to the team automatically (category confidence &ge; threshold, category not other); human-review = a person decides.</p>
+<table>
+  <thead>
+    <tr><th>Ticket</th><th>Category</th><th>Route</th><th>Priority</th><th>Frustration</th></tr>
+  </thead>
+  <tbody id="rows"></tbody>
+</table>
+<script>
+  const REFRESH_MS = 3000
+  const box = document.getElementById('human-review')
+  const status = document.getElementById('status')
+  const rows = document.getElementById('rows')
+  let latest = 0
+  let timer = null
+
+  // Every value goes in through textContent, never as markup: the ticket text is customer input.
+  function cell(text, className) {
+    const td = document.createElement('td')
+    td.textContent = text
+    if (className) td.className = className
+    return td
+  }
+
+  function categoryCell(ticket) {
+    if (ticket.category === null) return cell(ticket.reason === null ? 'unclassified' : ticket.reason, 'muted')
+    const confidence = ticket.categoryConfidence === null ? '' : ' ' + Math.round(ticket.categoryConfidence * 100) + '%'
+    return cell(ticket.category + confidence)
+  }
+
+  function render(tickets) {
+    const fragment = document.createDocumentFragment()
+    for (const ticket of tickets) {
+      const tr = document.createElement('tr')
+      if (ticket.priority === 'high') tr.className = 'high'
+      tr.append(
+        cell(ticket.text, 'text'),
+        categoryCell(ticket),
+        ticket.route === null ? cell('pending', 'muted') : cell(ticket.route),
+        ticket.priority === null ? cell('-', 'muted') : cell(ticket.priority, ticket.priority === 'high' ? 'priority-high' : ''),
+        ticket.frustration === null ? cell('-', 'muted') : cell(ticket.frustration),
+      )
+      fragment.append(tr)
+    }
+    rows.replaceChildren(fragment)
+  }
+
+  async function load() {
+    clearTimeout(timer)
+    const request = ++latest
+    const query = box.checked ? '?humanReview=true' : ''
+    try {
+      const response = await fetch('/tickets' + query, { cache: 'no-store' })
+      if (!response.ok) throw new Error('HTTP ' + response.status)
+      const tickets = await response.json()
+      if (request === latest) {
+        render(tickets)
+        status.className = ''
+        status.textContent = tickets.length + ' tickets, updated ' + new Date().toLocaleTimeString()
+      }
+    } catch (error) {
+      if (request === latest) {
+        status.className = 'error'
+        status.textContent = 'update failed, retrying'
+      }
+    }
+    if (request === latest) timer = setTimeout(load, REFRESH_MS)
+  }
+
+  box.addEventListener('change', load)
+  load()
+</script>
+</body>
+</html>

@@ -1,0 +1,135 @@
+name: feedback-processor
+
+x-app: &app
+  build: .
+  image: feedback-processor:dev
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+  environment:
+    KAFKA_BROKERS: redpanda:9092
+    DATABASE_URL: postgres://feedback:${POSTGRES_PASSWORD:-feedback}@postgres:5432/feedback
+    BASAL_MODE: ${BASAL_MODE:-live}
+    # COMPOSE_LMSTUDIO_URL, not LMSTUDIO_URL: that one is the host-side setting (`.env`, `npm run record`) and says localhost,
+    # which inside a container is the container itself.
+    LMSTUDIO_URL: ${COMPOSE_LMSTUDIO_URL:-http://host.docker.internal:1234}
+    BASAL_MOCK_DELAY: ${BASAL_MOCK_DELAY:-120}
+    THRESHOLD: ${THRESHOLD:-0.9}
+    ROUTER_GROUP: ${ROUTER_GROUP:-router}
+    MAX_WAIT_MS: ${MAX_WAIT_MS:-900000}
+    BASAL_CALL_TIMEOUT_MS: ${BASAL_CALL_TIMEOUT_MS:-30000}
+    ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost:3000,127.0.0.1:3000}
+  depends_on:
+    topics:
+      condition: service_completed_successfully
+    postgres:
+      condition: service_healthy
+
+services:
+  redpanda:
+    image: redpandadata/redpanda:v26.2.7
+    command:
+      - redpanda
+      - start
+      - --mode
+      - dev-container
+      - --smp
+      - "1"
+      - --kafka-addr
+      - internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr
+      - internal://redpanda:9092,external://localhost:19092
+    ports:
+      - "127.0.0.1:19092:19092"
+    volumes:
+      - redpanda-data:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD", "rpk", "cluster", "info"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  topics:
+    image: redpandadata/redpanda:v26.2.7
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    restart: "no"
+    entrypoint: ["rpk"]
+    command:
+      - topic
+      - create
+      - --if-not-exists
+      - -r
+      - "1"
+      - -X
+      - brokers=redpanda:9092
+      - feedback.received
+      - feedback.classified
+      - feedback.dlq
+      - human-review
+      - orders.where_is_my_order
+      - orders.not_delivered
+      - orders.incomplete
+      - orders.wrong_item
+      - orders.damaged
+      - orders.return
+
+  console:
+    image: redpandadata/console:v3.14.0
+    depends_on:
+      redpanda:
+        condition: service_healthy
+    environment:
+      CONFIG_FILEPATH: /etc/console/config.yml
+    volumes:
+      - ./console-config.yml:/etc/console/config.yml:ro
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: feedback
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-feedback} # dev-only default
+      POSTGRES_DB: feedback
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U feedback -d feedback"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    <<: *app
+    command: ["node", "dist/api/main.js"]
+    restart: on-failure
+    ports:
+      - "127.0.0.1:3000:3000"
+
+  classifier:
+    <<: *app
+    command: ["node", "dist/classifier/main.js"]
+    restart: on-failure
+    volumes:
+      # Mock mode reads recordings from the working tree, so a new `npm run record` needs no rebuild.
+      - ./fixtures:/app/fixtures:ro
+
+  router:
+    <<: *app
+    command: ["node", "dist/router/main.js"]
+    restart: on-failure
+
+  # One-shot tool, not started by `up`: docker compose run --rm --no-deps reprocess-dlq [--dry-run]
+  reprocess-dlq:
+    <<: *app
+    entrypoint: ["node", "dist/scripts/reprocess-dlq.js"]
+    profiles: ["tools"]
+
+volumes:
+  redpanda-data:
+  postgres-data:

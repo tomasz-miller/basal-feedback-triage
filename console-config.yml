@@ -1,0 +1,5 @@
+# Redpanda Console v3 configuration (local development, no authentication).
+# Loaded through the CONFIG_FILEPATH environment variable set in docker-compose.yml.
+kafka:
+  brokers:
+    - "redpanda:9092"
