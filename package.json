@@ -18,7 +18,7 @@
     "report": "npm run build && node dist/scripts/report.js"
   },
   "dependencies": {
-    "@platformatic/kafka": "^2.16.0",
+    "@platformatic/kafka": "^2.21.0",
     "fastify": "^5.12.8",
     "pg": "^8.23.1"
   },
